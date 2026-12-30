@@ -1,5 +1,6 @@
 ﻿import sys
 import pygame
+import ctypes
 from checkers.constants import WIDTH, ROWS, COLS, RED, WHITE, BLACK
 from checkers.board import Board
 from checkers.game import Game
@@ -32,7 +33,6 @@ except pygame.error:
 
 SOUND_MANAGER = SoundManager(volume=SETTINGS['volume'])
 
-WIN = pygame.display.set_mode((SETTINGS['window_width'], SETTINGS['window_height']))
 pygame.display.set_caption('Checkers AI')
 
 TITLE_FONT = pygame.font.Font(None, 72)
@@ -48,10 +48,80 @@ AI_DEBUG_MIN_DELAY_MS = 0
 AI_DEBUG_MAX_DELAY_MS = 1000
 
 
+def get_work_area():
+    class RECT(ctypes.Structure):
+        _fields_ = [
+            ('left', ctypes.c_long),
+            ('top', ctypes.c_long),
+            ('right', ctypes.c_long),
+            ('bottom', ctypes.c_long),
+        ]
+
+    work_area = RECT()
+    if sys.platform == 'win32':
+        if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(work_area), 0):
+            return (
+                work_area.left,
+                work_area.top,
+                work_area.right - work_area.left,
+                work_area.bottom - work_area.top,
+            )
+
+    desktop_sizes = pygame.display.get_desktop_sizes()
+    if desktop_sizes:
+        width, height = desktop_sizes[0]
+        return 0, 0, width, height
+    return 0, 0, 1920, 1080
+
+
+def center_window():
+    if sys.platform != 'win32':
+        return
+
+    wm_info = pygame.display.get_wm_info()
+    hwnd = wm_info.get('window')
+    if not hwnd:
+        return
+
+    left, top, work_width, work_height = get_work_area()
+    window_width, window_height = pygame.display.get_window_size()
+    x = left + max((work_width - window_width) // 2, 0)
+    y = top + max((work_height - window_height) // 2, 0)
+    ctypes.windll.user32.SetWindowPos(hwnd, 0, x, y, 0, 0, 0x0001)
+
+
 def create_window(settings):
-    settings['window_width'] = max(settings['window_width'], settings['square_size'] * BOARD_COLS + 40)
-    settings['window_height'] = settings['square_size'] * BOARD_ROWS + UI_PANEL_HEIGHT
-    return pygame.display.set_mode((settings['window_width'], settings['window_height']))
+    work_left, work_top, work_width, work_height = get_work_area()
+    available_height = max(work_height - 24 - UI_PANEL_HEIGHT, 400)
+    available_width = max(work_width - 24 - 40, 600)
+
+    settings['square_size'] = min(
+        settings['square_size'],
+        available_width // BOARD_COLS,
+        available_height // BOARD_ROWS,
+    )
+    settings['square_size'] = max(settings['square_size'], 50)
+
+    board_width = settings['square_size'] * BOARD_COLS
+    settings['window_width'] = max(
+        min(settings['window_width'], work_width - 24),
+        board_width + 40,
+    )
+    settings['window_height'] = min(
+        settings['square_size'] * BOARD_ROWS + UI_PANEL_HEIGHT,
+        work_height - 24,
+    )
+    settings['window_width'] = min(settings['window_width'], work_width - 24)
+
+    win = pygame.display.set_mode(
+        (settings['window_width'], settings['window_height']),
+        pygame.RESIZABLE,
+    )
+    center_window()
+    return win
+
+
+WIN = create_window(SETTINGS)
 
 
 def get_row_col_from_mouse(pos, board_offset_x, board_offset_y, square_size):
@@ -580,51 +650,22 @@ def run_game(settings):
     ai_response_delay = 0
     AI_RESPONSE_DELAY = 180  # 60 frames = 1 second at 60 FPS
     
-    # Window resizing
-    resizing = True
-    resize_margin = 15
-    resize_type = None  
-
     hovered_button = None
     while True:
         clock.tick(FPS)
         mouse_pos = pygame.mouse.get_pos()
-        is_resize_right = mouse_pos[0] >= settings['window_width'] - resize_margin
-        is_resize_bottom = mouse_pos[1] >= settings['window_height'] - resize_margin
-        is_resize_corner = is_resize_right and is_resize_bottom
         
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
-            
-            # Window resize on mouse drag
-            if event.type == pygame.MOUSEBUTTONDOWN:
-                if is_resize_corner:
-                    resize_type = 'corner'
-                    resizing = True
-                elif is_resize_right:
-                    resize_type = 'width'
-                    resizing = True
-                elif is_resize_bottom:
-                    resize_type = 'height'
-                    resizing = True
-            elif event.type == pygame.MOUSEBUTTONUP:
-                resizing = False
-                resize_type = None
-            elif event.type == pygame.MOUSEMOTION and resizing:
-                if resize_type == 'corner':
-                    new_width = max(600, event.pos[0])
-                    new_height = max(500, event.pos[1])
-                    settings['window_width'] = new_width
-                    settings['window_height'] = new_height
-                elif resize_type == 'width':
-                    new_width = max(600, event.pos[0])
-                    settings['window_width'] = new_width
-                elif resize_type == 'height':
-                    new_height = max(500, event.pos[1])
-                    settings['window_height'] = new_height
-                WIN = create_window(settings)
+
+            window_resized = getattr(pygame, 'WINDOWRESIZED', None)
+            if event.type == pygame.VIDEORESIZE or (window_resized is not None and event.type == window_resized):
+                work_left, work_top, work_width, work_height = get_work_area()
+                window_width, window_height = pygame.display.get_window_size()
+                settings['window_width'] = max(600, min(window_width, work_width - 24))
+                settings['window_height'] = max(500, min(window_height, work_height - 24))
                 board_offset_x = max((settings['window_width'] - board.cols * board.square_size) // 2, 0)
                 game.update_window(WIN, board_offset_x)
             
@@ -742,25 +783,6 @@ def run_game(settings):
         # Draw pause menu if paused
         if paused and not game_over:
             draw_pause_menu(WIN, settings, hovered_button)
-
-        # Draw resize indicators
-        if is_resize_corner:
-            pygame.draw.polygon(WIN, (100, 200, 100), [
-                (settings['window_width'], settings['window_height']),
-                (settings['window_width'] - 15, settings['window_height']),
-                (settings['window_width'], settings['window_height'] - 15)
-            ])
-            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_SIZENWSE)
-        elif is_resize_right:
-            pygame.draw.line(WIN, (150, 200, 150), (settings['window_width'] - 2, 0),
-                            (settings['window_width'] - 2, settings['window_height']), 4)
-            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_SIZEWE)
-        elif is_resize_bottom:
-            pygame.draw.line(WIN, (150, 200, 150), (0, settings['window_height'] - 2),
-                            (settings['window_width'], settings['window_height'] - 2), 4)
-            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_SIZENS)
-        else:
-            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_ARROW)
 
         pygame.display.update()
 
