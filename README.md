@@ -70,4 +70,4 @@ The game window should open. Enjoy playing Checkers against the AI!
 
 ## 📄 License
 
-This project is for educational purposes. Feel free to use and modify it!
+This project is licensed under the Custom License – see the [LICENSE](LICENSE) file for details.
