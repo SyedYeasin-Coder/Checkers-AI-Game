@@ -107,8 +107,6 @@ A player wins by removing every opposing piece or leaving the opponent without a
 
 If neither side has enough pieces or both sides have the same piece count when no valid moves remain, the result is a draw.
 
-<<<<<<< HEAD
-This project is licensed under the Custom License – see the [LICENSE](LICENSE) file for details.
 =======
 When the game ends:
 
@@ -223,4 +221,3 @@ requirements.txt        Python dependencies
 This project is protected by a **Custom All Rights Reserved License**. No person or organization may copy, use, modify, reproduce, distribute, publish, sublicense, integrate, or create derivative works from this project for personal, academic, educational, research, or commercial purposes without prior written permission from the copyright holder.
 
 Viewing or running the project does not grant a license to reuse or redistribute its source code or assets. See [LICENSE](LICENSE) for the complete terms.
->>>>>>> cb08e13 (Updated main.py and added license and proper readme)
